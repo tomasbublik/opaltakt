@@ -6,6 +6,12 @@ import { buildDefines } from "./buildInfo";
 export default defineConfig({
   plugins: [react()],
   define: buildDefines(),
+  build: {
+    // Increment 41: the production CSP is `font-src 'self'` / `script-src 'self'`
+    // with no `data:` — never inline an asset (small font subsets would become
+    // data: URIs the browser then refuses).
+    assetsInlineLimit: 0,
+  },
   server: {
     port: 5173,
     proxy: {

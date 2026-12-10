@@ -35,6 +35,8 @@ import {
 const EXPECTED_ACCESS: Record<string, RouteAccess> = {
   "GET /api/version":                                   "public",
   "GET /api/auth/me":                                   "public",
+  // Increment 41 §6 — who did what: Planner only.
+  "GET /api/audit":                                     "planner",
   "GET /api/auth/login":                                "public",
   "GET /api/auth/callback":                             "public",
   "POST /api/auth/logout":                              "public",
@@ -211,7 +213,9 @@ async function switchableApp(): Promise<{ t: TestApp; as: (u: AuthUser | null) =
   let who: AuthUser | null = PLANNER;
   let builds = 0;
   const t = await buildTestApp({
-    auth: { config: fakeEntraConfig(), oidc: fakeOidc(), resolveUser: () => who },
+    // Increment 41: this matrix is about ROLES and injects bare requests — the
+    // Origin (CSRF) check has its own suite (security/security.test.ts).
+    auth: { config: fakeEntraConfig(), oidc: fakeOidc(), resolveUser: () => who, originCheck: false },
     opClientFactory: () => {
       builds += 1;
       return makeFakeOpClient();

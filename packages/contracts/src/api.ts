@@ -2197,5 +2197,11 @@ export const VersionResponse = z.object({
   version: z.string(),
   git_sha: z.string().nullable(),
   schema_migration: z.string().nullable(),
+  /**
+   * Increment 41 (docs/INCREMENT_41_CONTRACTS.md §7) — true when the server
+   * runs with `OSP_ENV=production`. The web client hides the "include
+   * credentials" export option (the server refuses it with 403 anyway).
+   */
+  production: z.boolean(),
 });
 export type VersionResponse = z.infer<typeof VersionResponse>;

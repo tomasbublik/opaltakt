@@ -53,6 +53,11 @@ export interface DataRoutesDeps {
   db: OspDatabase;
   /** Clock override for deterministic tests. */
   now?: () => Date;
+  /**
+   * Increment 41 (docs/INCREMENT_41_CONTRACTS.md §2) — production mode: an
+   * export that includes the vault + token ciphertext is refused outright.
+   */
+  production?: boolean;
 }
 
 /** `osp-export-20260810-094612.json` — sortable, no separators to escape. */
@@ -139,6 +144,17 @@ export function createDataRoutes(deps: DataRoutesDeps): FastifyPluginAsync {
     app.get("/data/export", { config: { access: "planner" } }, async (req, reply) => {
       const q = ExportQuery.parse(req.query ?? {});
       const includeCredentials = q.include_credentials === "1" || q.include_credentials === "true";
+      // Increment 41 §2 — on an internet-facing deployment the encrypted vault
+      // must never leave the box through a browser download: with the file in
+      // hand the passphrase can be attacked offline. Refused BEFORE any table
+      // is read. The plain export (no credentials) keeps working.
+      if (includeCredentials && deps.production) {
+        throw new AppError(
+          "CREDENTIAL_EXPORT_DISABLED",
+          "Export with credentials is disabled on this server (production mode). " +
+            "Export without credentials, or use the operator's database backup.",
+        );
+      }
       const at = now();
       const envelope = await exportAll(deps.db, { includeCredentials, now: () => at });
       const body = JSON.stringify(envelope, null, 2);

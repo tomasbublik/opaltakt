@@ -1,0 +1,12 @@
+[Unit]
+Description=Nightly OpalTakt database backup
+
+[Timer]
+# systemd calendar times are local time; the instance runs on UTC.
+OnCalendar=*-*-* 01:30:00
+RandomizedDelaySec=45min
+# Catch up after the instance was stopped at the scheduled time.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

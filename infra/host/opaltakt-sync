@@ -1,0 +1,60 @@
+#!/bin/bash
+# opaltakt-sync — pull the host/ and deploy/ trees that Pulumi uploaded to S3.
+#
+#   opaltakt-sync                 sync host/ (re-running bootstrap.sh if it changed), then deploy/
+#   opaltakt-sync --deploy-only   sync deploy/ only (used by bootstrap.sh itself)
+#
+# The instance role can only READ those prefixes; whoever can write them is root on this
+# box, which is why the bucket is private and the role has no write access outside db/.
+set -euo pipefail
+umask 022
+
+if [[ $EUID -ne 0 ]]; then
+  echo "opaltakt-sync must run as root" >&2
+  exit 1
+fi
+
+if [[ "${OPALTAKT_LOCK_HELD:-}" != "1" ]]; then
+  exec 9>/run/opaltakt.lock
+  flock -w 900 9
+  export OPALTAKT_LOCK_HELD=1
+fi
+
+# shellcheck disable=SC1091
+set -a
+. /etc/opaltakt/host.env
+set +a
+
+HOST_DIR=/usr/local/lib/opaltakt-host
+DEPLOY_DIR=/opt/opaltakt
+BUCKET="${OSP_BACKUP_BUCKET:?}"
+
+s3_sync() {
+  # --exact-timestamps: a same-size edit must still be picked up.
+  aws s3 sync "s3://${BUCKET}/$1" "$2" --delete --exact-timestamps --only-show-errors --region "${AWS_REGION:?}"
+}
+
+tree_hash() {
+  (cd "$1" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)
+}
+
+if [[ "${1:-}" != "--deploy-only" ]]; then
+  install -d -m 0700 "$HOST_DIR"
+  before="$(tree_hash "$HOST_DIR")"
+  s3_sync host/ "$HOST_DIR/"
+  after="$(tree_hash "$HOST_DIR")"
+  if [[ "$before" != "$after" ]]; then
+    echo "opaltakt-sync: host files changed — re-running bootstrap"
+    # bootstrap.sh ends with `opaltakt-sync --deploy-only`, so we are done after it.
+    exec bash "$HOST_DIR/bootstrap.sh"
+  fi
+fi
+
+install -d -m 0755 "$DEPLOY_DIR"
+s3_sync deploy/ "$DEPLOY_DIR/"
+# S3 does not carry file modes.
+if [[ -d "$DEPLOY_DIR/bin" ]]; then
+  find "$DEPLOY_DIR/bin" -type f -exec chmod 0755 {} +
+fi
+find "$DEPLOY_DIR" -type f -name '*.sh' -exec chmod 0755 {} +
+echo "opaltakt-sync: deploy files are current ($(tree_hash "$DEPLOY_DIR" | cut -c1-12))"

@@ -77,6 +77,13 @@ export const EXCLUDED_TABLES = [
   "work_package_cache",
   "work_package_cache_staging",
   "sync_run",
+  // Increment 41 (docs/INCREMENT_41_CONTRACTS.md §6) — NOT an OP cache: the
+  // operational audit log. Excluded because it describes what happened on THIS
+  // installation (who signed in, who changed what); it is never part of the
+  // planning data a user moves between machines, and a replace-import must
+  // not be able to rewrite or erase it. It has no foreign keys, so the import
+  // wipe neither needs nor is allowed to clear it.
+  "audit_log",
 ] as const;
 
 /**

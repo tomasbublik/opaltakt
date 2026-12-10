@@ -49,6 +49,10 @@ export const ErrorCode = z.enum([
   "UNAUTHENTICATED", // 401 — `entra` mode and no valid session cookie
   "NO_ROLE", // 403 — signed in, but the ID token carries neither Planner nor Viewer
   "FORBIDDEN_ROLE", // 403 — a Viewer on a Planner-only route
+  // Increment 41 (docs/INCREMENT_41_CONTRACTS.md §2/§4/§5): internet-facing hardening
+  "RATE_LIMITED", // 429 — too many requests from this IP (carries Retry-After)
+  "BAD_ORIGIN", // 403 — state-changing request whose Origin/Referer is not OSP_PUBLIC_URL (CSRF)
+  "CREDENTIAL_EXPORT_DISABLED", // 403 — export with credentials is disabled in production mode
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
 

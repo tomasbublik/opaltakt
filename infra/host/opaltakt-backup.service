@@ -1,0 +1,15 @@
+# Nightly pg_dump -> S3 (deploy/bin/backup.sh). Triggered by opaltakt-backup.timer.
+[Unit]
+Description=OpalTakt database backup to S3
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+ConditionPathExists=/opt/opaltakt/bin/backup.sh
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/opaltakt-run backup.sh
+# A file (shipped to CloudWatch Logs by the agent) rather than the journal only.
+StandardOutput=append:/var/log/opaltakt/backup.log
+StandardError=append:/var/log/opaltakt/backup.log
+TimeoutStartSec=3600
+Nice=10

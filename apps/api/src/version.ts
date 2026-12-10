@@ -37,10 +37,13 @@ function latestMigration(): string | null {
   return journal?.entries?.at(-1)?.tag ?? null;
 }
 
-let cached: VersionResponse | null = null;
+/** Build facts only — `production` is a runtime setting added by the route (app.ts). */
+export type BuildVersionInfo = Omit<VersionResponse, "production">;
+
+let cached: BuildVersionInfo | null = null;
 
 /** Resolved once per process — the running build cannot change underneath it. */
-export function versionInfo(): VersionResponse {
+export function versionInfo(): BuildVersionInfo {
   if (cached) return cached;
   const pkg = readJson(path.join(REPO_ROOT, "package.json")) as { version?: string } | null;
   cached = {

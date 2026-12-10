@@ -1,7 +1,8 @@
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type {
   BurndownSnapshot,
+  AuditEntry,
   CapacityEditAuditEntry,
   DoneRule,
   DoneStatusRule,
@@ -33,6 +34,7 @@ import type {
 } from "@osp/contracts";
 import type {
   BurndownRepository,
+  AuditLogRepository,
   CapacityEditAuditRepository,
   CapacityRepository,
   ClosureReportRepository,
@@ -47,6 +49,7 @@ import type {
   FrozenSprintItemSnapshot,
   ImportSelectionRepository,
   NewBurndownSnapshot,
+  NewAuditEntry,
   NewCapacityEditAudit,
   NewChangelogEntry,
   NewClosureReport,
@@ -97,6 +100,7 @@ import {
   mapEstimateOverride,
   mapFrozenSprintItemSnapshot,
   mapReportConfig,
+  mapAuditEntry,
   mapImportSelection,
   mapOffSprintTimeEntry,
   mapProject,
@@ -114,6 +118,7 @@ import {
 import { schema } from "./schema";
 
 const {
+  auditLog,
   backlogDismissal,
   burndownSnapshot,
   capacityEditAudit,
@@ -1970,6 +1975,51 @@ function capacityEditAuditRepository(db: OspDatabase): CapacityEditAuditReposito
   };
 }
 
+// ── AuditLogRepository (Increment 41, docs/INCREMENT_41_CONTRACTS.md §6) ────
+function auditLogRepository(db: OspDatabase): AuditLogRepository {
+  return {
+    async add(input: NewAuditEntry): Promise<AuditEntry> {
+      const [row] = await db
+        .insert(auditLog)
+        .values({
+          at: input.at ?? nowIso(),
+          event: input.event,
+          actorOid: input.actor_oid ?? null,
+          actorName: input.actor_name ?? null,
+          role: input.role ?? null,
+          method: input.method ?? null,
+          route: input.route ?? null,
+          params: input.params ? JSON.stringify(input.params) : null,
+          status: input.status ?? null,
+          ip: input.ip ?? null,
+          detail: input.detail ?? null,
+        })
+        .returning();
+      return mapAuditEntry(row!);
+    },
+    async list(opts): Promise<{ entries: AuditEntry[]; next_before: number | null }> {
+      const limit = Math.max(1, Math.min(500, Math.trunc(opts.limit)));
+      // One extra row tells us whether an older page exists without a COUNT.
+      const rows = await db
+        .select()
+        .from(auditLog)
+        .where(opts.before != null ? lt(auditLog.id, opts.before) : undefined)
+        .orderBy(desc(auditLog.id))
+        .limit(limit + 1);
+      const page = rows.slice(0, limit).map(mapAuditEntry);
+      const hasMore = rows.length > limit;
+      return { entries: page, next_before: hasMore ? page[page.length - 1]!.id : null };
+    },
+    async pruneOlderThan(cutoffIso: string): Promise<number> {
+      const deleted = await db
+        .delete(auditLog)
+        .where(lt(auditLog.at, cutoffIso))
+        .returning({ id: auditLog.id });
+      return deleted.length;
+    },
+  };
+}
+
 // ── OffSprintTimeRepository (Increment 32, docs/INCREMENT_32_CONTRACTS.md §2) ─
 function offSprintTimeRepository(db: OspDatabase): OffSprintTimeRepository {
   return {
@@ -2041,6 +2091,8 @@ export interface Repositories {
   ticketChangelog: TicketChangelogRepository;
   userNameAliases: UserNameAliasRepository;
   capacityEditAudits: CapacityEditAuditRepository;
+  /** Increment 41 (docs/INCREMENT_41_CONTRACTS.md §6) — operational audit log. */
+  auditLog: AuditLogRepository;
   /** Increment 32 (docs/INCREMENT_32_CONTRACTS.md §2) — the roster-wide
    * off-sprint time report. */
   offSprintTime: OffSprintTimeRepository;
@@ -2073,6 +2125,7 @@ export function createRepositories(db: OspDatabase): Repositories {
     ticketChangelog: ticketChangelogRepository(db),
     userNameAliases: userNameAliasRepository(db),
     capacityEditAudits: capacityEditAuditRepository(db),
+    auditLog: auditLogRepository(db),
     offSprintTime: offSprintTimeRepository(db),
   };
 }

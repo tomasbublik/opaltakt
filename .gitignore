@@ -24,3 +24,14 @@ CLAUDE.local.md
 # Local tooling — never part of the published repo.
 .claude/
 .idea/
+
+# Pulumi (Increment 41). Real stack files hold account-specific configuration and
+# encrypted secrets; they live in a private directory (`pulumi --config-file`).
+# Only the project file and the placeholder example are tracked.
+/infra/Pulumi.*.yaml
+!/infra/Pulumi.example.yaml
+/infra/node_modules/
+
+# Operator scripts — must be tracked even where a personal global ignore has `bin/`.
+!/deploy/bin/
+!/infra/bin/

@@ -359,7 +359,15 @@ export const chromiumPdfRenderer: PdfRenderer = async (html) => {
   const { chromium } = await import("playwright");
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage();
+    // The document is self-contained, server-generated HTML: it needs neither
+    // script execution nor the network. Deny both so ticket text that reaches
+    // the page can never run code or make the server fetch a URL.
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    await context.route("**/*", (route) => {
+      const url = route.request().url();
+      return url.startsWith("data:") || url.startsWith("about:") ? route.continue() : route.abort();
+    });
+    const page = await context.newPage();
     await page.setContent(html, { waitUntil: "networkidle" });
     return await page.pdf({ format: "A4", printBackground: true, margin: { top: "16mm", bottom: "16mm" } });
   } finally {

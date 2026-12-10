@@ -5,7 +5,7 @@ import { AuthConfigError, resolveAuthConfig, type EntraAuthConfig } from "./conf
 import { createEntraOidcProvider, entraIssuer, type IdTokenClaims } from "./oidc";
 import { sanitizeReturnTo } from "./returnTo";
 import { createSealedCodec, LOGIN_COOKIE, SESSION_COOKIE, type SessionPayload } from "./session";
-import { buildTestApp, entraTestAuth, fakeEntraConfig, fakeOidc, type TestApp } from "../test-utils";
+import { buildTestApp, entraTestAuth, fakeEntraConfig, fakeOidc, originHeader, type TestApp } from "../test-utils";
 
 /**
  * Increment 39 (docs/INCREMENT_39_CONTRACTS.md §1–§4) — auth config, session
@@ -402,8 +402,10 @@ describe("`entra` mode — login → callback → session cookie (§2/§4)", () 
   });
 
   it("logout clears the cookie and returns the Entra end-session URL", async () => {
-    t = await buildTestApp({ auth: entraTestAuth() });
-    const res = await t.app.inject({ method: "POST", url: "/api/auth/logout" });
+    const auth = entraTestAuth();
+    t = await buildTestApp({ auth });
+    // Increment 41 §5: a state-changing request must carry our own Origin.
+    const res = await t.app.inject({ method: "POST", url: "/api/auth/logout", headers: originHeader(auth.config) });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
       logout_url: "https://idp.test/logout?post_logout_redirect_uri=http%3A%2F%2Flocalhost%3A5173%2F",

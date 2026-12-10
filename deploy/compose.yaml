@@ -1,0 +1,134 @@
+# OpalTakt production stack (docs/INCREMENT_41_CONTRACTS.md §8).
+#
+# Always run through deploy/bin/compose.sh, which adds the project name and
+# `--env-file "$OSP_ENV_FILE"` — every ${VARIABLE} below is read from that one
+# file (see env.example). No secret is written in this file.
+#
+#   web       Caddy: TLS, static SPA, reverse proxy for /api/*   (ports 80, 443)
+#   api       Fastify API + headless Chromium for PDFs            (internal only)
+#   postgres  PostgreSQL 17                                       (internal only)
+
+name: opaltakt
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  web:
+    image: ${OSP_IMAGE_REGISTRY:?}/opaltakt-web:${OSP_VERSION:?}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      OSP_DOMAIN: ${OSP_DOMAIN:?}
+      OSP_ACME_EMAIL: ${OSP_ACME_EMAIL:?}
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+    tmpfs:
+      - /config:mode=0700,uid=10002,gid=10002,size=8m
+      - /tmp:mode=1777,size=16m
+    read_only: true
+    user: "10002:10002"
+    cap_drop: [ALL]
+    # Kept as the contract asks; Caddy runs as a non-root user, so what actually
+    # lets it bind 80/443 is the sysctl below.
+    cap_add: [NET_BIND_SERVICE]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${OSP_WEB_MEMORY:-128m}
+    pids_limit: 256
+    networks: [opaltakt]
+    logging: *logging
+
+  api:
+    image: ${OSP_IMAGE_REGISTRY:?}/opaltakt-api:${OSP_VERSION:?}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Every application setting and secret (DATABASE_URL, OSP_AUTH, the Entra
+    # and session secrets, OSP_VAULT_PASSPHRASE, ...) comes from the env file.
+    env_file:
+      - ${OSP_ENV_FILE:?}
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3001"
+      OSP_EXPORTS_DIR: /app/exports
+      # The env file also carries the database superuser's password (compose
+      # needs it for the postgres service). The API must not have it.
+      POSTGRES_PASSWORD: ""
+    volumes:
+      - ${OSP_DATA_DIR:?}/exports:/app/exports
+    tmpfs:
+      # HOME, the tsx transform cache and Chromium's profile/scratch files.
+      - /tmp:mode=1777,size=256m
+    shm_size: 256m
+    read_only: true
+    user: "10001:10001"
+    # Reaps the Chromium child processes a PDF render leaves behind.
+    init: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      # "builtin" = Docker's default seccomp profile. Point this at a profile
+      # file only for the opt-in Chromium sandbox (README, "Chromium sandbox").
+      - seccomp=${OSP_API_SECCOMP:-builtin}
+    mem_limit: ${OSP_API_MEMORY:-1g}
+    pids_limit: 512
+    stop_grace_period: 30s
+    networks: [opaltakt]
+    logging: *logging
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      # The superuser password is used for administration only; the API
+      # connects as the non-superuser role created by postgres-init/.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      OSP_DB_USER: ${OSP_DB_USER:-opaltakt}
+      OSP_DB_NAME: ${OSP_DB_NAME:-opaltakt}
+      OSP_DB_PASSWORD: ${OSP_DB_PASSWORD:?}
+    volumes:
+      - ${OSP_DATA_DIR:?}/postgres:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    tmpfs:
+      - /var/run/postgresql:mode=0775,uid=70,gid=70,size=1m
+      - /tmp:mode=1777,size=64m
+    shm_size: 128m
+    read_only: true
+    # The image's own postgres user: no root phase, so no capability is needed.
+    # The data directory must therefore belong to 70:70 (deploy.sh creates it).
+    user: "70:70"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${OSP_POSTGRES_MEMORY:-512m}
+    pids_limit: 256
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -U \"$$OSP_DB_USER\" -d \"$$OSP_DB_NAME\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    # NO `ports:` — PostgreSQL is reachable from the api container only.
+    networks: [opaltakt]
+    logging: *logging
+
+networks:
+  opaltakt:
+    driver: bridge
+
+volumes:
+  caddy_data:

@@ -1,0 +1,6 @@
+name: opaltakt
+description: Single hardened EC2 box running the OpalTakt Docker Compose stack (Caddy + API + PostgreSQL)
+runtime:
+  name: nodejs
+  options:
+    packagemanager: npm

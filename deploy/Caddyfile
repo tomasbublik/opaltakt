@@ -1,0 +1,104 @@
+# OpalTakt reverse proxy + static web (docs/INCREMENT_41_CONTRACTS.md §8).
+#
+# OSP_DOMAIN      site address, e.g. opaltakt.example.com
+# OSP_ACME_EMAIL  contact address for the Let's Encrypt account
+#
+# A bare domain gets automatic HTTPS (Let's Encrypt), the HTTP->HTTPS redirect
+# and HTTP/1.1 + 2 + 3. The local verification stack sets OSP_DOMAIN to
+# "http://:8080" (compose.local.yaml), which turns all of that off.
+{
+	email {$OSP_ACME_EMAIL}
+	# No admin API: nothing inside the container needs to reconfigure Caddy.
+	admin off
+	servers {
+		timeouts {
+			read_header 15s
+			idle 2m
+		}
+	}
+}
+
+# Security headers for EVERY response — imported by the site and, separately, by
+# its error handler (responses Caddy generates itself — a 404 for a missing
+# asset, 413, 502 while the API restarts — do not pass through the site's
+# `header` directive). Deferred, so for /api/* these REPLACE whatever the API
+# sent instead of adding a second copy. Referrer-Policy is the one default-only
+# header ("?"): the API's stricter `no-referrer` wins on its own responses.
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://login.microsoftonline.com; object-src 'none'"
+		-Server
+		-Via
+		defer
+	}
+}
+
+{$OSP_DOMAIN} {
+	encode zstd gzip
+
+	# JSON access log on stdout. Caddy already redacts Cookie / Authorization /
+	# Set-Cookie; the sign-in callback's one-time values are redacted as well.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request>uri query {
+				replace code REDACTED
+				replace state REDACTED
+				replace session_state REDACTED
+				replace client_info REDACTED
+			}
+		}
+	}
+
+	request_body {
+		max_size 25MB
+	}
+
+	import security_headers
+
+	# `route` keeps the handlers below in exactly this order.
+	route {
+		# The API's liveness endpoint is for the container healthcheck only.
+		@health path /health /health/*
+		respond @health 404
+
+		# API. flush_interval -1 = write through immediately (SSE progress).
+		# Caddy overwrites X-Forwarded-For/-Proto/-Host with what it saw
+		# itself, so the API trusts exactly one hop (OSP_TRUST_PROXY=1).
+		@api path /api /api/*
+		reverse_proxy @api api:3001 {
+			flush_interval -1
+		}
+
+		root * /srv
+
+		# Content-hashed build output: cache forever — but only when the file
+		# exists, so a 404 for a chunk of a previous release is never cached,
+		# and never answered with index.html.
+		@asset {
+			path /assets/*
+			file
+		}
+		header @asset Cache-Control "public, max-age=31536000, immutable"
+		@assets path /assets/*
+		file_server @assets
+
+		# Everything else is the SPA: a real file, or index.html.
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+
+	# Errors produced by Caddy itself: same headers, a plain-text body, never cached.
+	handle_errors {
+		import security_headers
+		header Cache-Control "no-store"
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
+}

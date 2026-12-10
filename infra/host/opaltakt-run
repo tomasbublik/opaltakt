@@ -1,0 +1,45 @@
+#!/bin/bash
+# opaltakt-run — run a deploy script or a compose command with the host environment.
+#
+#   opaltakt-run deploy.sh <version>      -> /opt/opaltakt/bin/deploy.sh <version>
+#   opaltakt-run backup.sh
+#   opaltakt-run restore.sh <key> --yes
+#   opaltakt-run render-env.sh
+#   opaltakt-run compose.sh ps            -> docker compose for the stack (deploy/bin/compose.sh)
+#   opaltakt-run compose ps               -> shorthand for the line above
+#
+# systemd units, SSM Run Command and interactive Session Manager shells all start with an
+# empty environment; this wrapper is the single place that exports /etc/opaltakt/host.env
+# (OSP_SSM_PREFIX, OSP_ENV_FILE, OSP_BACKUP_BUCKET, OSP_DATA_DIR, AWS_REGION, DOCKER_CONFIG).
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+  echo "opaltakt-run must run as root (sudo opaltakt-run …)" >&2
+  exit 1
+fi
+if [[ $# -lt 1 ]]; then
+  echo "usage: opaltakt-run <script-in-/opt/opaltakt/bin | compose> [args…]" >&2
+  exit 64
+fi
+
+# shellcheck disable=SC1091
+set -a
+. /etc/opaltakt/host.env
+set +a
+export HOME="${HOME:-/root}"
+
+cd /opt/opaltakt
+cmd="$1"
+shift
+[[ "$cmd" == "compose" ]] && cmd=compose.sh
+case "$cmd" in
+  */* | .* | "")
+    echo "opaltakt-run: '$cmd' must be a plain file name from /opt/opaltakt/bin" >&2
+    exit 64
+    ;;
+esac
+if [[ ! -x "/opt/opaltakt/bin/$cmd" ]]; then
+  echo "opaltakt-run: /opt/opaltakt/bin/$cmd not found — run opaltakt-sync first" >&2
+  exit 66
+fi
+exec "/opt/opaltakt/bin/$cmd" "$@"

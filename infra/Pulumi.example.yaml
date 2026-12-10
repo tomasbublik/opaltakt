@@ -1,0 +1,50 @@
+# Shape of a stack configuration file — placeholders only.
+#
+# Do NOT keep a real stack file in this (public) repository. Copy this file to a private
+# directory and point Pulumi at it:
+#
+#   cp Pulumi.example.yaml ~/private/opaltakt/Pulumi.prod.yaml
+#   pulumi up --stack prod --config-file ~/private/opaltakt/Pulumi.prod.yaml
+#
+# Real `Pulumi.<stack>.yaml` files in this directory are git-ignored as a second line of
+# defence. See README.md.
+config:
+  # ── AWS provider ───────────────────────────────────────────────────────────
+  aws:region: REGION-PLACEHOLDER # e.g. the region closest to your users
+  # Optional guard: refuse to deploy into any other account.
+  # aws:allowedAccountIds:
+  #   - "123456789012"
+
+  # ── Required ───────────────────────────────────────────────────────────────
+  opaltakt:domain: opaltakt.example.com
+  opaltakt:acmeEmail: ops@example.com
+
+  # ── Optional (defaults shown) ──────────────────────────────────────────────
+  opaltakt:appVersion: 0.41.0 # image tag to run; set before the first release
+  opaltakt:instanceType: t4g.small # architecture (arm64 / x86_64) follows the type
+  opaltakt:rootVolumeGb: 20
+  opaltakt:dataVolumeGb: 20
+  opaltakt:swapGb: 2
+  opaltakt:backupRetentionDays: 60
+  opaltakt:allowedCidrs:
+    - 0.0.0.0/0
+  # opaltakt:alarmEmail: alerts@example.com
+
+  # Network: a dedicated VPC by default …
+  opaltakt:createVpc: true
+  # opaltakt:vpcCidr: 10.42.0.0/24
+  # … or an existing public subnet:
+  # opaltakt:createVpc: false
+  # opaltakt:vpcId: vpc-0example
+  # opaltakt:subnetId: subnet-0example
+
+  # Extra NON-secret settings for the API, stored as plain SSM parameters.
+  # Secrets are refused here — see README.md, "Operator-managed secrets".
+  opaltakt:appEnv:
+    OSP_ENTRA_TENANT_ID: 00000000-0000-0000-0000-000000000000
+    OSP_ENTRA_CLIENT_ID: 00000000-0000-0000-0000-000000000000
+
+  # Rarely needed:
+  # opaltakt:ecrNamespace: staging        # lets two stacks share one account + region
+  # opaltakt:shipLogs: true               # CloudWatch agent ships container/host logs
+  # opaltakt:terminationProtection: true  # EC2 API termination protection

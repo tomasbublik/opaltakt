@@ -21,7 +21,7 @@ import { createSyncEngine, type SnapshotWriter, type SyncEngine } from "@osp/syn
 import type { SyncRun } from "@osp/contracts";
 import type { FastifyInstance } from "fastify";
 import { randomBytes } from "node:crypto";
-import { buildApp } from "./app";
+import { buildApp, type BuildAppOptions } from "./app";
 import type { AuthOptions, AuthUser, OidcProvider } from "./auth/index";
 import type { EntraAuthConfig } from "./auth/config";
 import { recoverOrphanedRuns } from "./server";
@@ -317,6 +317,10 @@ export async function buildTestApp(
      * `entraTestAuth()` to exercise the real cookie path.
      */
     auth?: AuthOptions;
+    /** Increment 41 — deployment settings (default: development, rate limit off). */
+    runtime?: BuildAppOptions["runtime"];
+    /** Increment 41 — per-minute rate-limit maxima override (needs runtime.rateLimit). */
+    rateLimits?: BuildAppOptions["rateLimits"];
   } = {},
 ): Promise<TestApp> {
   // Increment 27: a FRESH ephemeral PGlite instance per test app. Nothing is
@@ -348,7 +352,11 @@ export async function buildTestApp(
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.pdfRenderer ? { pdfRenderer: overrides.pdfRenderer } : {}),
   });
-  const app = await buildApp(deps, { auth: overrides.auth ?? { config: { mode: "none" } } });
+  const app = await buildApp(deps, {
+    auth: overrides.auth ?? { config: { mode: "none" } },
+    ...(overrides.runtime ? { runtime: overrides.runtime } : {}),
+    ...(overrides.rateLimits ? { rateLimits: overrides.rateLimits } : {}),
+  });
   await app.ready();
   return {
     app,
@@ -509,7 +517,15 @@ export function testUser(roles: string[], name = "Test Person"): AuthUser {
  * resolver seam, no cookies involved. E.g. `fakeAuthAs(testUser(["Viewer"]))`.
  */
 export function fakeAuthAs(user: AuthUser | null): AuthOptions {
-  return { config: fakeEntraConfig(), oidc: fakeOidc(), resolveUser: () => user };
+  // Increment 41: the Origin (CSRF) check is switched OFF for this seam — it is
+  // for role-matrix tests that inject bare requests. The check itself is
+  // covered with `entraTestAuth()` (always on) in security/security.test.ts.
+  return { config: fakeEntraConfig(), oidc: fakeOidc(), resolveUser: () => user, originCheck: false };
+}
+
+/** Increment 41 — the Origin header a same-origin browser request carries in entra tests. */
+export function originHeader(config: Pick<EntraAuthConfig, "publicUrl">): { origin: string } {
+  return { origin: config.publicUrl };
 }
 
 /** Real entra cookie path with a fake OIDC provider and an optional clock. */

@@ -124,6 +124,7 @@ import type { AppDeps } from "../deps";
 import { AppError } from "../errors";
 import { computeAggregate, type HealthKind, type HealthResult } from "../health/index";
 import { connTokenBlob } from "../vault/index";
+import { securityHeadersFor } from "../security/index";
 import { effectiveEstimate } from "../logic/estimate";
 import { leafEffort } from "../logic/doubleCounting";
 import { buildPersonResolver } from "../logic/personResolver";
@@ -1099,6 +1100,10 @@ export function createRoutes(deps: AppDeps): FastifyPluginAsync {
       // Long-lived stream: take over the raw socket from Fastify.
       reply.hijack();
       reply.raw.writeHead(200, {
+        // Increment 41 §5 — a hijacked reply bypasses reply.header(), so the
+        // security headers are written explicitly (the stream keeps its own
+        // cache-control below).
+        ...securityHeadersFor(req.url),
         "content-type": "text/event-stream",
         "cache-control": "no-cache",
         connection: "keep-alive",
@@ -3085,8 +3090,7 @@ export function createRoutes(deps: AppDeps): FastifyPluginAsync {
       });
       reply
         .header("Content-Type", "application/pdf")
-        .header("Content-Disposition", `attachment; filename="${file_path.split("/").pop()}"`)
-        .header("X-Report-Path", file_path);
+        .header("Content-Disposition", `attachment; filename="${file_path.split("/").pop()}"`);
       return reply.send(bytes);
     });
 
@@ -3110,8 +3114,7 @@ export function createRoutes(deps: AppDeps): FastifyPluginAsync {
       });
       reply
         .header("Content-Type", "application/pdf")
-        .header("Content-Disposition", `attachment; filename="${file_path.split("/").pop()}"`)
-        .header("X-Report-Path", file_path);
+        .header("Content-Disposition", `attachment; filename="${file_path.split("/").pop()}"`);
       return reply.send(bytes);
     });
 

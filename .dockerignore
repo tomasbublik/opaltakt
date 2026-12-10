@@ -1,0 +1,57 @@
+# Build context for deploy/api.Dockerfile and deploy/web.Dockerfile (context = repo root).
+# Everything that is not needed to build an image stays out — above all anything
+# that may hold secrets or real planning data.
+
+# Secrets, local configuration, machine-specific notes
+.env
+.env.*
+**/.env
+**/.env.*
+CLAUDE.local.md
+.claude
+**/.claude
+*.pem
+*.key
+
+# Real data / runtime output
+backups
+exports
+*.sqlite
+*.sqlite-*
+*.sqlite*
+**/*.sqlite*
+*.dump
+Sprint Planning nad OP
+
+# Dependencies and build output are produced inside the image
+node_modules
+**/node_modules
+dist
+**/dist
+coverage
+**/coverage
+.turbo
+playwright-report
+test-results
+**/playwright-report
+**/test-results
+
+# VCS, tooling, infrastructure
+.git
+.gitignore
+.idea
+.vscode
+.DS_Store
+**/.DS_Store
+infra
+
+# Not part of either image
+tests
+docs
+*.md
+**/*.md
+deploy/env.example
+deploy/env.local.example
+deploy/compose*.yaml
+deploy/bin
+deploy/postgres-init

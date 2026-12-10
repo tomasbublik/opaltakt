@@ -1,0 +1,4 @@
+node_modules/
+# Real stack configuration never lives in this public repository (README.md).
+Pulumi.*.yaml
+!Pulumi.example.yaml

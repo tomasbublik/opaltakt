@@ -1,4 +1,7 @@
 import type {
+  AuditEntry,
+  AuditEvent,
+  AppRole,
   BurndownSnapshot,
   CapacityEditAuditEntry,
   DoneRule,
@@ -28,6 +31,7 @@ import type {
 } from "@osp/contracts";
 import type { FrozenSprintItemSnapshot, OffSprintTimeEntry } from "./repositories";
 import type {
+  auditLog,
   burndownSnapshot,
   capacityEditAudit,
   doneRule,
@@ -235,6 +239,41 @@ export function mapUserNameAlias(r: UserNameAliasRow): UserNameAlias {
     // journal_name's hours under another current display name.
     merge_into_name: r.mergeIntoName,
     created_at: r.createdAt,
+  };
+}
+
+/**
+ * Increment 41 — `params` is a `jsonbText` column: it reads back as a JSON
+ * string and is parsed here so the contract type carries a plain object.
+ * Anything that is not a flat string map (never written by the app) → null.
+ */
+export function mapAuditEntry(r: typeof auditLog.$inferSelect): AuditEntry {
+  let params: Record<string, string> | null = null;
+  if (r.params != null) {
+    try {
+      const parsed: unknown = JSON.parse(r.params);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        params = Object.fromEntries(
+          Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [k, String(v)]),
+        );
+      }
+    } catch {
+      params = null;
+    }
+  }
+  return {
+    id: Number(r.id),
+    at: r.at,
+    event: r.event as AuditEvent,
+    actor_oid: r.actorOid,
+    actor_name: r.actorName,
+    role: r.role === "Planner" || r.role === "Viewer" ? (r.role as AppRole) : null,
+    method: r.method,
+    route: r.route,
+    params,
+    status: r.status,
+    ip: r.ip,
+    detail: r.detail,
   };
 }
 

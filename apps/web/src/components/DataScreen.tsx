@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   api,
   DATA_EXPORT_SCHEMA_VERSION,
@@ -49,11 +49,38 @@ export function DataScreen({ onImported }: { onImported: () => void }) {
 
 // ── Export ───────────────────────────────────────────────────────────────
 
+/**
+ * Increment 41 (§2/§7): in production mode the server answers
+ * `?include_credentials=1` with 403 CREDENTIAL_EXPORT_DISABLED, and
+ * GET /api/version reports `production: true` — the option is then not
+ * offered at all. Best-effort: a missing field (older API) or a failed call
+ * counts as "not production", and the server-side 403 stays the real gate.
+ */
+function useProductionMode(): boolean {
+  const [production, setProduction] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    Promise.resolve()
+      .then(() => api.getVersion())
+      .then((v) => {
+        // `production` is new in 0.41.0; an older API simply omits it.
+        const flag = (v as { production?: boolean }).production;
+        if (alive) setProduction(flag === true);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return production;
+}
+
 function ExportSection() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | undefined>();
   const [showCredentialsOption, setShowCredentialsOption] = useState(false);
   const [credentialsAck, setCredentialsAck] = useState(false);
+  const production = useProductionMode();
 
   async function runExport(includeCredentials: boolean) {
     setBusy(true);
@@ -88,6 +115,7 @@ function ExportSection() {
         </button>
       </div>
 
+      {production ? null : (
       <div style={{ marginTop: 16, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
         {!showCredentialsOption ? (
           <button
@@ -142,6 +170,7 @@ function ExportSection() {
           </div>
         )}
       </div>
+      )}
 
       {error ? (
         <div style={{ marginTop: 12 }}>

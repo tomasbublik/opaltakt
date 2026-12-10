@@ -1,0 +1,28 @@
+# OpalTakt Docker Compose stack (Caddy + API + PostgreSQL).
+# Installed by bootstrap.sh. `opaltakt-run` exports /etc/opaltakt/host.env.
+[Unit]
+Description=OpalTakt (Docker Compose stack)
+# Wants, not Requires: a docker restart (package update, daemon.json change) must not
+# propagate a stop to this unit — its ExecStop would take the whole stack down.
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+RequiresMountsFor=/var/lib/opaltakt
+ConditionPathExists=/opt/opaltakt/compose.yaml
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/opaltakt
+# Best effort ("-"): with S3 or SSM unreachable at boot the stack still comes up from the
+# deploy files and env file already on disk.
+# --deploy-only: host-level changes (bootstrap.sh) are applied at boot by cloud-init and
+# by a release, never from inside this unit.
+ExecStartPre=-/usr/local/sbin/opaltakt-sync --deploy-only
+ExecStartPre=-/usr/local/sbin/opaltakt-run render-env.sh
+ExecStart=/usr/local/sbin/opaltakt-run compose.sh up -d --remove-orphans
+ExecStop=/usr/local/sbin/opaltakt-run compose.sh down
+TimeoutStartSec=900
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

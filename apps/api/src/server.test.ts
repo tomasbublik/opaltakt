@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { openDb } from "@osp/db";
 import { buildServer } from "./server";
 import { resolveAuthConfig } from "./auth/config";
+import { DEVELOPMENT_RUNTIME, resolveRuntimeConfig } from "./runtime";
 
 const exec = promisify(execFile);
 
@@ -100,7 +101,11 @@ if (!REAL_PG) {
 const itIfPg = REAL_PG ? it : it.skip;
 
 /** Increment 39 — buildServer needs an auth resolver; these boot tests use `none`. */
-const NONE_AUTH = { resolveAuth: () => ({ mode: "none" as const }) };
+const NONE_AUTH = {
+  resolveAuth: () => ({ mode: "none" as const }),
+  // Increment 41 — buildServer also needs the deployment settings; development here.
+  resolveRuntime: () => DEVELOPMENT_RUNTIME,
+};
 
 describe("server bootstrap — §0 isolation guardrail (SPEC_12 / CONTRACTS §1)", () => {
   it("buildServer() throws when DATABASE_URL is not set — never falls back to a real database", async () => {
@@ -120,8 +125,27 @@ describe("server bootstrap — §0 isolation guardrail (SPEC_12 / CONTRACTS §1)
     process.env.DATABASE_URL = "postgres://127.0.0.1:1/osp_test_never_opened";
     try {
       await expect(
-        buildServer({ resolveAuth: () => resolveAuthConfig({}) }),
+        buildServer({ resolveAuth: () => resolveAuthConfig({}), resolveRuntime: () => DEVELOPMENT_RUNTIME }),
       ).rejects.toThrow(/OSP_AUTH is not set/);
+    } finally {
+      if (prev !== undefined) process.env.DATABASE_URL = prev;
+      else delete process.env.DATABASE_URL;
+    }
+  });
+
+  it("Increment 41: a production boot with OSP_AUTH=none is refused BEFORE opening any database", async () => {
+    const prev = process.env.DATABASE_URL;
+    // Unreachable on purpose (see above): a connection attempt would surface
+    // as a connection error instead of the production-guard refusal.
+    process.env.DATABASE_URL = "postgres://127.0.0.1:1/osp_test_never_opened";
+    try {
+      const env = { OSP_ENV: "production", OSP_AUTH: "none", OSP_TRUST_PROXY: "1" };
+      await expect(
+        buildServer({
+          resolveAuth: () => resolveAuthConfig(env),
+          resolveRuntime: (auth) => resolveRuntimeConfig(env, auth),
+        }),
+      ).rejects.toThrow(/OSP_ENV=production — refusing to start: OSP_AUTH must be "entra"/);
     } finally {
       if (prev !== undefined) process.env.DATABASE_URL = prev;
       else delete process.env.DATABASE_URL;

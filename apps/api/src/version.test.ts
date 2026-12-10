@@ -22,6 +22,15 @@ describe("GET /api/version", () => {
       fs.readFileSync(path.join(REPO_ROOT, "packages/db/drizzle/meta/_journal.json"), "utf8"),
     );
     expect(body.schema_migration).toBe(journal.entries.at(-1).tag);
+    // Increment 41 §7 — development unless OSP_ENV=production.
+    expect(body.production).toBe(false);
+    await t.close();
+  });
+
+  it("Increment 41: reports production: true in production mode", async () => {
+    const t = await buildTestApp({ runtime: { production: true, trustProxy: 1, rateLimit: false } });
+    const body = VersionResponse.parse((await t.app.inject({ method: "GET", url: "/api/version" })).json());
+    expect(body.production).toBe(true);
     await t.close();
   });
 });

@@ -1,4 +1,3 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
 import fastifyCookie from "@fastify/cookie";
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteOptions } from "fastify";
 import {
@@ -8,7 +7,9 @@ import {
   type AuthLogoutResponse,
   type AuthMeResponse,
 } from "@osp/contracts";
+import { markAudit } from "../audit/index";
 import { AppError } from "../errors";
+import { createInternalAuth, isStateChanging, originAllowed, type InternalAuth } from "../security/index";
 import type { AuthConfig, EntraAuthConfig } from "./config";
 import { createEntraOidcProvider, pkce, type IdTokenClaims, type OidcProvider } from "./oidc";
 import { sanitizeReturnTo } from "./returnTo";
@@ -68,6 +69,19 @@ export interface AuthOptions {
    * user the request acts as, or null for anonymous. Never set in production.
    */
   resolveUser?: (req: FastifyRequest) => AuthUser | null;
+  /**
+   * Increment 41 — the in-process "system" identity, shared with the rate
+   * limiter and the audit log. `buildApp` always supplies it; a private one is
+   * created when absent.
+   */
+  internal?: InternalAuth;
+  /**
+   * Increment 41 §5 — the Origin (CSRF) check on state-changing requests.
+   * Always ON in `entra` mode and never applied in `none` mode; `false` is a
+   * TEST SEAM for role-matrix tests that inject without an Origin header.
+   * Nothing outside test-utils may ever pass `false`.
+   */
+  originCheck?: boolean;
 }
 
 export interface RouteAccessEntry {
@@ -112,7 +126,10 @@ const SYSTEM_USER: AuthUser = {
   roles: ["Planner"],
 };
 
-const INTERNAL_HEADER = "x-osp-internal-auth";
+/** IdP `error` values are attacker-influenced: record only a tame token. */
+function tameIdpError(raw: string): string {
+  return /^[a-z_]{1,64}$/.test(raw) ? raw : "idp_error";
+}
 
 /** Strip query strings from logged URLs on the auth routes (codes, state). */
 export function redactUrlForLog(url: string): string {
@@ -142,14 +159,14 @@ function toAuth(user: AuthUser): RequestAuth {
 export async function registerAuth(app: FastifyInstance, opts: AuthOptions): Promise<void> {
   const { config } = opts;
   const nowSeconds = opts.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
-  const internalToken = randomBytes(32);
-  const internalTokenHex = internalToken.toString("hex");
+  const internal = opts.internal ?? createInternalAuth();
+  const enforceOrigin = config.mode === "entra" && opts.originCheck !== false;
 
   await app.register(fastifyCookie);
 
   const registry: RouteAccessEntry[] = [];
   app.decorate("routeAccess", registry);
-  app.decorate("internalAuthHeaders", () => ({ [INTERNAL_HEADER]: internalTokenHex }));
+  app.decorate("internalAuthHeaders", () => internal.headers());
   app.decorateRequest("auth", null);
 
   // ── fail-closed route declaration guard (§5) ──────────────────────────────
@@ -177,15 +194,8 @@ export async function registerAuth(app: FastifyInstance, opts: AuthOptions): Pro
     oidc = opts.oidc ?? createEntraOidcProvider(config);
   }
 
-  function isInternal(req: FastifyRequest): boolean {
-    const h = req.headers[INTERNAL_HEADER];
-    if (typeof h !== "string" || h.length !== internalTokenHex.length) return false;
-    const given = Buffer.from(h, "hex");
-    return given.length === internalToken.length && timingSafeEqual(given, internalToken);
-  }
-
-  function resolveAuth(req: FastifyRequest): RequestAuth | null {
-    if (isInternal(req)) return toAuth(SYSTEM_USER);
+  function resolveAuth(req: FastifyRequest, isInternal: boolean): RequestAuth | null {
+    if (isInternal) return toAuth(SYSTEM_USER);
     if (config.mode === "none") return toAuth(LOCAL_USER);
     if (opts.resolveUser) {
       const u = opts.resolveUser(req);
@@ -204,9 +214,24 @@ export async function registerAuth(app: FastifyInstance, opts: AuthOptions): Pro
 
   // ── enforcement (§5) ──────────────────────────────────────────────────────
   app.addHook("onRequest", async (req) => {
+    const isInternal = internal.isInternal(req);
+    const matched = Boolean(req.routeOptions.url);
+    // Resolve the identity first so a rejected request is audited with its actor.
+    if (matched) req.auth = resolveAuth(req, isInternal);
+    // Increment 41 §5 — CSRF: a state-changing request must come from our own
+    // origin. Decided here, in onRequest, before any body is parsed; applies to
+    // public routes (logout) and unmatched URLs alike. The in-process scheduler
+    // (valid internal header) sends no Origin and is exempt.
+    if (
+      enforceOrigin &&
+      !isInternal &&
+      isStateChanging(req.method) &&
+      !originAllowed(req.headers, (config as EntraAuthConfig).publicUrl)
+    ) {
+      throw new AppError("BAD_ORIGIN", "Cross-origin request refused");
+    }
     // Unmatched URL → the 404 handler; nothing to protect, nothing leaks.
-    if (!req.routeOptions.url) return;
-    req.auth = resolveAuth(req);
+    if (!matched) return;
     const access = req.routeOptions.config?.access;
     if (access === "public") return;
     // `viewer` / `planner` — and, fail-closed, anything undeclared.
@@ -269,7 +294,8 @@ export async function registerAuth(app: FastifyInstance, opts: AuthOptions): Pro
 
       r.get("/callback", pub, async (req, reply) => {
         if (config.mode === "none") return reply.redirect("/", 302);
-        const fail = (code: string): FastifyReply => {
+        const fail = (code: string, detail: string = code): FastifyReply => {
+          markAudit(req, { event: "login_failed", detail });
           reply.clearCookie(LOGIN_COOKIE, loginCookieOpts);
           return reply.redirect(`/?auth_error=${encodeURIComponent(code)}`, 302);
         };
@@ -277,7 +303,7 @@ export async function registerAuth(app: FastifyInstance, opts: AuthOptions): Pro
         const q = (req.query ?? {}) as Record<string, unknown>;
         if (typeof q.error === "string") {
           req.log.warn({ idp_error: q.error.slice(0, 64) }, "sign-in: identity provider returned an error");
-          return fail(q.error === "access_denied" ? "access_denied" : "idp_error");
+          return fail(q.error === "access_denied" ? "access_denied" : "idp_error", tameIdpError(q.error));
         }
         if (!pending) return fail("login_expired");
         // The redirect_uri sent to the token endpoint is derived from this URL,
@@ -299,6 +325,13 @@ export async function registerAuth(app: FastifyInstance, opts: AuthOptions): Pro
         }
         const user = userFromClaims(claims);
         const session: SessionPayload = { ...user, exp: nowSeconds() + SESSION_TTL_SECONDS };
+        const role = effectiveRole(user.roles);
+        markAudit(req, {
+          event: "login_success",
+          actor: { oid: user.oid, name: user.name, role },
+          // Signed in, but the token carries no app role → every later request 403s.
+          ...(role ? {} : { detail: "NO_ROLE" }),
+        });
         reply.clearCookie(LOGIN_COOKIE, loginCookieOpts);
         reply.setCookie(SESSION_COOKIE, sessionCodec!.seal(session), {
           ...sessionCookieOpts,
@@ -307,7 +340,8 @@ export async function registerAuth(app: FastifyInstance, opts: AuthOptions): Pro
         return reply.redirect(sanitizeReturnTo(pending.returnTo), 302);
       });
 
-      r.post("/logout", pub, async (_req, reply): Promise<AuthLogoutResponse> => {
+      r.post("/logout", pub, async (req, reply): Promise<AuthLogoutResponse> => {
+        markAudit(req, { event: "logout" });
         if (config.mode === "none") return { logout_url: "/" };
         reply.clearCookie(SESSION_COOKIE, sessionCookieOpts);
         return { logout_url: oidc!.endSessionUrl(`${config.publicUrl}/`) };

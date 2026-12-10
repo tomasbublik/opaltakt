@@ -1,0 +1,46 @@
+# Local verification override — plain HTTP on a high localhost port, no domain,
+# no ACME, images built from this checkout, data in throwaway named volumes.
+#
+#   cp deploy/env.local.example /tmp/opaltakt-local.env      # adjust if you like
+#   export OSP_ENV_FILE=/tmp/opaltakt-local.env
+#   docker compose -p opaltakt_local --env-file "$OSP_ENV_FILE" \
+#     -f deploy/compose.yaml -f deploy/compose.local.yaml up --build -d
+#   curl http://127.0.0.1:18480/api/version
+#   docker compose -p opaltakt_local ... down -v             # removes the volumes
+#
+# NEVER point this at a database you care about: the stack brings its own
+# PostgreSQL container and volume, and that is the only one it talks to.
+
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+      args:
+        OSP_VERSION: ${OSP_BUILD_VERSION:-}
+        OSP_COMMIT: ${OSP_COMMIT:-local}
+        OSP_BUILD_TIME: ${OSP_BUILD_TIME:-}
+    environment:
+      # An http:// site address switches automatic HTTPS off for the site.
+      OSP_DOMAIN: "http://:8080"
+    ports: !override
+      - "127.0.0.1:${OSP_LOCAL_PORT:-18480}:8080/tcp"
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+      args:
+        OSP_VERSION: ${OSP_BUILD_VERSION:-}
+        OSP_COMMIT: ${OSP_COMMIT:-local}
+        OSP_BUILD_TIME: ${OSP_BUILD_TIME:-}
+    volumes:
+      - exports:/app/exports
+
+  postgres:
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
+  exports:

@@ -1,4 +1,5 @@
 import type {
+  AuditEntry,
   BurndownSnapshot,
   CapacityEditAuditEntry,
   DoneRule,
@@ -760,4 +761,32 @@ export interface OffSprintTimeRepository {
     sprintId: number,
     rows: NewOffSprintTimeEntry[],
   ): Promise<OffSprintTimeEntry[]>;
+}
+
+/**
+ * Increment 41 (docs/INCREMENT_41_CONTRACTS.md §6) — a new audit row. `id` is
+ * database-assigned; `at` defaults to "now". Every other field is optional and
+ * persists as null when omitted.
+ */
+export type NewAuditEntry = Pick<AuditEntry, "event"> &
+  Partial<Omit<AuditEntry, "id" | "event">>;
+
+/**
+ * Increment 41 (docs/INCREMENT_41_CONTRACTS.md §6) — the operational audit log.
+ * Append-only from the application's point of view: there is deliberately no
+ * update and no per-row delete, only the retention prune.
+ */
+export interface AuditLogRepository {
+  add(input: NewAuditEntry): Promise<AuditEntry>;
+  /**
+   * Newest first. `before` is an exclusive id cursor. Returns up to `limit`
+   * entries and `next_before` — the id to pass as `before` for the next page,
+   * or null when there is nothing older.
+   */
+  list(opts: { limit: number; before?: number | null }): Promise<{
+    entries: AuditEntry[];
+    next_before: number | null;
+  }>;
+  /** Retention: delete every row with `at` strictly older than `cutoffIso`. */
+  pruneOlderThan(cutoffIso: string): Promise<number>;
 }

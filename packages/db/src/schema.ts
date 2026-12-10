@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigserial,
   boolean,
   date,
   doublePrecision,
@@ -722,6 +723,35 @@ export const offSprintTimeEntry = pgTable(
   ],
 );
 
+// ── audit_log (Increment 41, docs/INCREMENT_41_CONTRACTS.md §6) ─────────────
+// Operational audit trail: sign-in outcomes, logouts, access denials and every
+// completed state-changing request. Deliberately has NO foreign keys (it must
+// survive a replace-import and a sprint delete) and is EXCLUDED from the JSON
+// export/import (packages/db/src/export/tables.ts) — it is an operational log,
+// not planning data. NEVER add a column that could hold a request body, query
+// string, cookie, token or passphrase.
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    at: isoTimestamp("at").notNull(),
+    event: text("event").notNull(),
+    actorOid: text("actor_oid"),
+    actorName: text("actor_name"),
+    role: text("role"),
+    method: text("method"),
+    // The route PATTERN (`/api/sprints/:id/activate`), never the raw URL.
+    route: text("route"),
+    // Route (path) params only. jsonb, but intentionally NOT `*_json`-suffixed
+    // (frozen contract name): the suffix rule only governs EXPORTED tables.
+    params: jsonbText("params"),
+    status: integer("status"),
+    ip: text("ip"),
+    detail: text("detail"),
+  },
+  (t) => [index("audit_log_at_idx").on(t.at)],
+);
+
 /** All tables, for convenient `drizzle(client, { schema })` wiring. */
 export const schema = {
   opConnection,
@@ -735,6 +765,7 @@ export const schema = {
   teamMember,
   sprintMemberCapacity,
   capacityEditAudit,
+  auditLog,
   userNameAlias,
   doneStatusRule,
   doneRule,

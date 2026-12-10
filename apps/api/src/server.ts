@@ -1,9 +1,12 @@
 import { type FastifyInstance } from "fastify";
 import { openDb } from "@osp/db";
 import { buildApp } from "./app";
+import { pruneAuditLog } from "./audit/index";
 import type { AuthConfig } from "./auth/index";
 import { resolveDeps, type AppDeps } from "./deps";
 import { sweepOverdueFreezes } from "./logic/freeze";
+import type { RuntimeConfig } from "./runtime";
+import { autoUnlockVault, type AutoUnlockOutcome } from "./vault/autoUnlock";
 
 /**
  * Boots a fully-wired server: opens the Postgres DB (running migrations), resolves
@@ -15,6 +18,10 @@ import { sweepOverdueFreezes } from "./logic/freeze";
 export interface BuiltServer {
   app: FastifyInstance;
   deps: AppDeps;
+  /** Increment 41 — the resolved deployment settings this server runs with. */
+  runtime: RuntimeConfig;
+  /** Increment 41 §3 — what the boot-time vault auto-unlock did. */
+  vaultAutoUnlock: AutoUnlockOutcome;
   close(): Promise<void>;
 }
 
@@ -104,14 +111,36 @@ export interface BuildServerOptions {
    * pre-existing DATABASE_URL guard still fires first.
    */
   resolveAuth: () => AuthConfig;
+  /**
+   * Increment 41 (docs/INCREMENT_41_CONTRACTS.md §1/§2) — REQUIRED, like
+   * `resolveAuth`: resolves the deployment settings and enforces the
+   * production guard (index.ts: `resolveRuntimeConfig(process.env, auth)`,
+   * throwing on a production boot with `none` auth / non-https public URL /
+   * no trusted proxy). Called right after `resolveAuth`, still BEFORE the
+   * database is opened.
+   */
+  resolveRuntime: (auth: AuthConfig) => RuntimeConfig;
+  /**
+   * Increment 41 §3 — the vault passphrase for the boot-time auto-unlock
+   * (index.ts: `takeVaultPassphrase(process.env)`). Never logged.
+   */
+  vaultPassphrase?: string;
 }
 
 export async function buildServer(options: BuildServerOptions): Promise<BuiltServer> {
   const databaseUrl = resolveDatabaseUrl();
   const authConfig = options.resolveAuth();
+  const runtime = options.resolveRuntime(authConfig);
   const handle = await openDb({ url: databaseUrl });
   await recoverOrphanedRuns(handle.repositories);
-  const deps = resolveDeps({ repos: handle.repositories, db: handle.db });
+  const deps = resolveDeps({
+    repos: handle.repositories,
+    db: handle.db,
+    // Increment 41 §1 — OSP_EXPORTS_DIR: where generated PDFs and pre-delete
+    // JSON snapshots land (a writable volume in the container, whose root
+    // filesystem is read-only). Unset → the unchanged default `<repo>/exports`.
+    ...(runtime.exportsDir ? { sprintExport: { exportsDir: runtime.exportsDir } } : {}),
+  });
   // Increment 31 (docs/INCREMENT_31_CONTRACTS.md §2b) — ONE freeze-only sweep
   // at boot, same place as recoverOrphanedRuns: an app that was stopped past
   // a closed sprint's grace deadline freezes it immediately on restart
@@ -120,10 +149,27 @@ export async function buildServer(options: BuildServerOptions): Promise<BuiltSer
   // boot; see logic/freeze.ts's own doc comment for why buildApp (test
   // harnesses, diag.ts) deliberately does NOT get this call.
   await sweepOverdueFreezes(deps);
-  const app = await buildApp(deps, { auth: { config: authConfig } });
+  const app = await buildApp(deps, { auth: { config: authConfig }, runtime });
+  // Increment 41 §6 — audit retention, once at boot (index.ts repeats it
+  // daily). Best-effort: a failed prune must never block boot.
+  try {
+    const pruned = await pruneAuditLog(deps.repos.auditLog, runtime.auditRetentionDays, deps.now());
+    if (pruned > 0) app.log.info(`audit log: pruned ${pruned} row(s) older than ${runtime.auditRetentionDays} days`);
+  } catch {
+    app.log.error("audit log: boot-time retention prune failed");
+  }
+  // Increment 41 §3 — after migrations (openDb ran them): unlock the vault
+  // from OSP_VAULT_PASSPHRASE when it is initialised. A wrong passphrase logs
+  // one error and leaves the vault locked; it never prevents boot.
+  const vaultAutoUnlock = await autoUnlockVault(deps.vault, options.vaultPassphrase, {
+    info: (m) => app.log.info(m),
+    error: (m) => app.log.error(m),
+  });
   return {
     app,
     deps,
+    runtime,
+    vaultAutoUnlock,
     close: async () => {
       await app.close();
       await handle.close();

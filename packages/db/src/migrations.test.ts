@@ -79,7 +79,9 @@ describe("migrations — the single Postgres baseline (CONTRACTS §2)", () => {
         "one ADDITIVE column (sprint_item.frozen_remaining_hours), same shape as 0003's " +
         "columns. Increment 40 (INCREMENT_40_CONTRACTS §2.A1) adds " +
         "0006_increment40_project.sql — ADDITIVE nullable columns (cache project_name, " +
-        "sprint_item.frozen_project_name/identifier) plus a pure-SQL, NULL-only backfill. This " +
+        "sprint_item.frozen_project_name/identifier) plus a pure-SQL, NULL-only backfill. " +
+        "Increment 41 (INCREMENT_41_CONTRACTS §6) adds 0007_audit_log.sql — a new ADDITIVE " +
+        "table (audit_log, no foreign keys), same shape as 0002's new table. This " +
         "list is therefore an explicit allow-list, not a 'never more than two' rule: a " +
         "file NOT listed here means a migration landed without a contract update.",
     ).toEqual([
@@ -90,6 +92,7 @@ describe("migrations — the single Postgres baseline (CONTRACTS §2)", () => {
       "0004_off_sprint_time.sql",
       "0005_increment34_multisprint.sql",
       "0006_increment40_project.sql",
+      "0007_audit_log.sql",
     ]);
   });
 

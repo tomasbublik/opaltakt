@@ -5,6 +5,8 @@ import { freezeSprint } from "./logic/freeze";
 import { connTokenBlob } from "./vault/index";
 import { buildServer } from "./server";
 import { resolveAuthConfig, type AuthConfig } from "./auth/index";
+import { pruneAuditLog } from "./audit/index";
+import { resolveRuntimeConfig, takeVaultPassphrase } from "./runtime";
 import { startScheduler, type Scheduler } from "./scheduler/index";
 import { startHeartbeat, type Heartbeat } from "./scheduler/heartbeat";
 import {
@@ -94,8 +96,33 @@ async function makeOpClient(deps: AppDeps): Promise<OpClient | null> {
 }
 
 async function main(): Promise<void> {
-  const { app, deps } = await buildServer({ resolveAuth });
+  const { app, deps, runtime } = await buildServer({
+    resolveAuth,
+    // Increment 41 §1/§2 — deployment settings + the production guard
+    // (refuses OSP_AUTH=none / a non-https OSP_PUBLIC_URL / OSP_TRUST_PROXY<1
+    // when OSP_ENV=production), evaluated before any database is opened.
+    resolveRuntime: (auth) => resolveRuntimeConfig(process.env, auth),
+    // Increment 41 §3 — read once and removed from process.env.
+    vaultPassphrase: takeVaultPassphrase(process.env),
+  });
   app.log.info(`auth mode: ${resolveAuth().mode}`);
+  app.log.info(
+    `runtime: ${runtime.production ? "production" : "development"} mode, ` +
+      `trusted proxy hops: ${runtime.trustProxy}, rate limiting: ${runtime.rateLimit ? "on" : "off"}`,
+  );
+
+  // Increment 41 §6 — audit retention, daily (buildServer already pruned once
+  // at boot). Deliberately not behind SCHEDULER_ENABLED: it is local-DB
+  // housekeeping with no OpenProject traffic. unref() so it never holds the
+  // process open.
+  const auditPrune = setInterval(() => {
+    pruneAuditLog(deps.repos.auditLog, runtime.auditRetentionDays)
+      .then((n) => {
+        if (n > 0) app.log.info(`audit log: pruned ${n} row(s) older than ${runtime.auditRetentionDays} days`);
+      })
+      .catch(() => app.log.error("audit log: daily retention prune failed"));
+  }, 24 * 60 * 60 * 1000);
+  auditPrune.unref();
 
   let scheduler: Scheduler | undefined;
   let heartbeat: Heartbeat | undefined;
@@ -250,6 +277,7 @@ async function main(): Promise<void> {
     sprintUpdates?.stop();
     syncWatchdog?.stop();
     fullRefresh?.stop();
+    clearInterval(auditPrune);
     await app.close();
     process.exit(0);
   };

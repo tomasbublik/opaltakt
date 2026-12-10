@@ -166,6 +166,12 @@ treated as done in burndown/velocity).
 | `OSP_SESSION_SECRET` | *(none — required for `entra`)* | API — base64 of ≥ 32 random bytes (`openssl rand -base64 48`); encrypts the session cookie |
 | `OSP_ENTRA_TENANT_ID` / `OSP_ENTRA_CLIENT_ID` | *(none — required for `entra`)* | API — Entra tenant and app (client) GUIDs |
 | `OSP_ENTRA_CLIENT_SECRET` | *(none — required for `entra`)* | API — app client secret; never logged, never returned |
+| `OSP_ENV` | *(unset = development)* | API — `production` turns on production mode: the API **refuses to start** unless `OSP_AUTH=entra`, `OSP_PUBLIC_URL` is `https://…` and `OSP_TRUST_PROXY` ≥ 1; export with credentials is disabled (403 `CREDENTIAL_EXPORT_DISABLED`); `/api/version` reports `production: true` |
+| `OSP_TRUST_PROXY` | `0` | API — number of trusted reverse-proxy hops (integer ≥ 0), so the client IP used for rate limiting and the audit log is the real client behind the proxy. Leave `0` when the API is reached directly |
+| `OSP_VAULT_PASSPHRASE` | *(unset)* | API — optional; when set and the vault is initialised, the vault is unlocked at boot. A wrong value logs one error and the server continues with the vault locked. Removed from the process environment after it is read; never logged |
+| `OSP_RATE_LIMIT` | `on` in production, `off` otherwise | API — `on` / `off`. Per client IP and minute: 20 sign-in requests, 10 vault passphrase attempts, 600 everything else; over the limit → 429 `RATE_LIMITED` with `Retry-After` |
+| `OSP_EXPORTS_DIR` | `<repo>/exports` | API — directory for generated PDFs and pre-delete JSON snapshots (must be writable) |
+| `OSP_AUDIT_RETENTION_DAYS` | `365` | API — audit-log rows older than this are deleted at boot and daily |
 | `OSP_GIT_SHA` | `git rev-parse --short HEAD` | API + web build — reported by `/api/version` |
 | `OSP_FOREIGN_DATABASES` | *(empty)* | other projects' databases on the same Postgres server; tests and restore/migration scripts refuse them |
 | `OSP_SNAPSHOT_CRON` | `0 2 * * *` | nightly burndown-snapshot job |
@@ -222,6 +228,21 @@ The endpoints are built from Entra's documented per-tenant v2 pattern
 `/api/auth/login` never makes an outbound call. The callback verifies state, nonce, PKCE and the
 ID token's signature, issuer, audience and expiry (via `openid-client`); a failure redirects to
 `/?auth_error=<code>` (`access_denied`, `idp_error`, `login_expired`, `callback_failed`).
+
+## Production deployment
+
+OpalTakt can run as a single small internet-facing host: Caddy (TLS, static frontend,
+security headers) + the API + PostgreSQL in Docker Compose, behind Microsoft Entra sign-in.
+
+- [`deploy/`](deploy/README.md) — container images, Compose stack, backup/restore and
+  release scripts, operator runbook.
+- [`infra/`](infra/README.md) — Pulumi (TypeScript) project that provisions the host on AWS.
+- [`docs/INCREMENT_41_CONTRACTS.md`](docs/INCREMENT_41_CONTRACTS.md) — what production mode
+  (`OSP_ENV=production`) enforces: Entra-only sign-in over HTTPS, rate limiting, security
+  headers, Origin (CSRF) check, audit log, no credential export.
+
+Environment-specific configuration (domains, account ids, tenant ids, secrets) is never
+stored in this repository.
 
 ## Versioning
 

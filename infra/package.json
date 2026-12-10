@@ -1,0 +1,26 @@
+{
+  "name": "opaltakt-infra",
+  "version": "0.41.0",
+  "private": true,
+  "description": "Pulumi program for a single hardened EC2 box running the OpalTakt Docker Compose stack.",
+  "license": "Apache-2.0",
+  "main": "index.ts",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "check": "npm run typecheck && npm test && bash -n host/bootstrap.sh host/opaltakt-sync host/opaltakt-run bin/release.sh"
+  },
+  "dependencies": {
+    "@pulumi/aws": "^7.56.0",
+    "@pulumi/pulumi": "^3.280.0",
+    "@pulumi/random": "^4.21.6"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.0"
+  }
+}

@@ -53,6 +53,9 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   UNAUTHENTICATED: 401,
   NO_ROLE: 403,
   FORBIDDEN_ROLE: 403,
+  RATE_LIMITED: 429,
+  BAD_ORIGIN: 403,
+  CREDENTIAL_EXPORT_DISABLED: 403,
 };
 
 export function statusForCode(code: ErrorCode): number {
