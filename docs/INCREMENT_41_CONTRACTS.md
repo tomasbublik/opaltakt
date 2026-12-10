@@ -207,8 +207,8 @@ Resources:
   after 7 days; `retainOnDelete`;
 - encrypted gp3 data volume (separate from root, `retainOnDelete`, `protect`) attached to
   the instance; encrypted gp3 root volume;
-- EC2 instance: latest Amazon Linux 2023 arm64/x86_64 AMI resolved from the public SSM
-  parameter matching the instance type's architecture; IMDSv2 required, hop limit 1;
+- EC2 instance: latest Amazon Linux 2023 arm64/x86_64 AMI looked up through EC2
+  (`DescribeImages`) for the instance type's architecture; IMDSv2 required, hop limit 1;
   detailed monitoring off; user data (cloud-init) that installs Docker + compose plugin, formats (only if
   blank) and mounts the data volume, creates swap, enables automatic security updates,
   installs the `deploy/` files and systemd units (compose stack; nightly backup timer),

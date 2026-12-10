@@ -68,7 +68,7 @@ On the instance:
   subnet, internet gateway, route table, security groups, EC2 instance, EBS volume, Elastic IP; IAM role, instance profile, inline and attached
   role policies (including `iam:PassRole` for the instance role); S3 bucket and objects;
   ECR repositories; SSM parameters; CloudWatch log group and alarms; optionally an SNS
-  topic. It also reads the public SSM parameter for the Amazon Linux AMI and calls
+  topic. It also looks up the Amazon Linux AMI (`ec2:DescribeImages`) and calls
   `sts:GetCallerIdentity`. Releasing additionally needs `ssm:SendCommand` /
   `ssm:GetCommandInvocation` and ECR push.
 - Quotas worth a glance in a fresh account: Elastic IPs per region, VPCs per region
@@ -288,7 +288,7 @@ pulumi destroy --stack prod --config-file "$OSP_STACK_FILE"
 ## Moving to another account or region
 
 Nothing in the program is account- or region-specific: the partition, account id and
-region are looked up at run time, the AMI comes from AWS's public SSM parameter, and the
+region are looked up at run time, the AMI is looked up through EC2 at run time, and the
 availability zone is the first one offering the instance type.
 
 1. In the new account: create the state backend, a new stack and a private stack file

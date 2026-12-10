@@ -199,9 +199,9 @@ describe("volumes and instance", () => {
   });
 
   test("the AMI follows the instance type's architecture", async () => {
-    assert.match(d.one(T.instance).inputs.ami, /al2023-ami-kernel-default-arm64$/);
+    assert.match(d.one(T.instance).inputs.ami, /^ami-al2023-arm64$/);
     const x86 = await deploy({ deployDir: fixtureDeployDir, instanceType: "t3.small" });
-    assert.match(x86.one(T.instance).inputs.ami, /al2023-ami-kernel-default-x86_64$/);
+    assert.match(x86.one(T.instance).inputs.ami, /^ami-al2023-x86_64$/);
   });
 
   test("every resource is tagged through the provider's default tags", () => {

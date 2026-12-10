@@ -133,14 +133,23 @@ export function createStack(cfg: StackConfig, hooks: StackHooks = {}): StackOutp
     if (archs.includes("x86_64")) return "x86_64";
     throw new pulumi.RunError(`instance type ${cfg.instanceType} supports neither arm64 nor x86_64`);
   });
-  // Public SSM parameter maintained by AWS in every region; `unsecret` because an AMI id
-  // is not a secret and should be readable in previews.
-  const amiId = pulumi.unsecret(
-    aws.ssm.getParameterOutput(
-      { name: pulumi.interpolate`/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-${arch}` },
-      invokeOpts,
-    ).value,
-  );
+  // Latest Amazon Linux 2023 (standard, not "minimal") for that architecture. Looked up
+  // through EC2 rather than the public SSM parameter so that deploying needs no SSM read
+  // permission outside the stack's own prefix.
+  const amiId = aws.ec2.getAmiOutput(
+    {
+      owners: ["amazon"],
+      mostRecent: true,
+      filters: [
+        { name: "name", values: ["al2023-ami-2023.*-kernel-*"] },
+        { name: "architecture", values: [arch] },
+        { name: "virtualization-type", values: ["hvm"] },
+        { name: "root-device-type", values: ["ebs"] },
+        { name: "state", values: ["available"] },
+      ],
+    },
+    invokeOpts,
+  ).id;
 
   // ── Network ──────────────────────────────────────────────────────────────────────
   let vpcId: pulumi.Input<string>;

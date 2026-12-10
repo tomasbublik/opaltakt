@@ -85,8 +85,11 @@ pulumi.runtime.setMocks(
           return {
             supportedArchitectures: /^[a-z]+\d+g[a-z]*\./.test(args.inputs.instanceType) ? ["arm64"] : ["x86_64"],
           };
-        case "aws:ssm/getParameter:getParameter":
-          return { name: args.inputs.name, value: `ami-from:${args.inputs.name}` };
+        case "aws:ec2/getAmi:getAmi": {
+          const filters = args.inputs.filters as { name: string; values: string[] }[];
+          const archOf = filters.find((f) => f.name === "architecture")!.values[0];
+          return { id: `ami-al2023-${archOf}`, architecture: archOf };
+        }
         case "aws:ec2/getInstanceTypeOfferings:getInstanceTypeOfferings":
           return { locations: [`${FAKE.region}b`, `${FAKE.region}a`] };
         case "aws:ec2/getSubnet:getSubnet":
