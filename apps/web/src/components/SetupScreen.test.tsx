@@ -125,6 +125,25 @@ describe("SetupScreen — stored servers", () => {
     expect(props.onChanged).toHaveBeenCalled();
   });
 
+  it("replaces an existing token via PATCH — the form is hidden until asked for", async () => {
+    const user = userEvent.setup();
+    mockApi.updateConnection = vi.fn().mockResolvedValue(makeConnection({ has_token: true }));
+    const props = noopProps();
+
+    render(<SetupScreen connections={[makeConnection({ has_token: true })]} {...props} />);
+    expect(screen.queryByLabelText("New API token")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Replace token" }));
+    await user.type(screen.getByLabelText("New API token"), "service-token");
+    await user.click(screen.getByRole("button", { name: "Save token" }));
+
+    await waitFor(() =>
+      expect(mockApi.updateConnection).toHaveBeenCalledWith(1, { token: "service-token" }),
+    );
+    await waitFor(() => expect(screen.queryByLabelText("New API token")).not.toBeInTheDocument());
+    expect(props.onChanged).toHaveBeenCalled();
+  });
+
   it("re-enters a missing token (has_token=false) via PATCH and clears the input", async () => {
     const user = userEvent.setup();
     mockApi.updateConnection = vi.fn().mockResolvedValue(makeConnection({ has_token: true }));

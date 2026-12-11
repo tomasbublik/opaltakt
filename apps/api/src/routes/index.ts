@@ -1065,7 +1065,21 @@ export function createRoutes(deps: AppDeps): FastifyPluginAsync {
     // ── DELETE /connections/:id ──────────────────────────────────────────────
     app.delete("/connections/:id", { config: { access: "planner" } }, async (req): Promise<DeleteConnectionResponse> => {
       const { id } = parseOrThrow(ConnectionIdParams, req.params);
-      const deleted = await repos.connections.delete(id);
+      let deleted: boolean;
+      try {
+        deleted = await repos.connections.delete(id);
+      } catch (err) {
+        // 23503 = foreign_key_violation: imported projects / tickets / sprints still
+        // reference this server. Say so instead of surfacing an opaque 500.
+        if ((err as { code?: string }).code === "23503") {
+          fail(
+            "CONNECTION_IN_USE",
+            "This server still has imported projects or tickets, so it cannot be removed. " +
+              'To switch to a different API token use "Replace token"; to stop using the server use "Disconnect".',
+          );
+        }
+        throw err;
+      }
       if (!deleted) fail("CONNECTION_NOT_FOUND", `Connection ${id} not found`);
       return { deleted: true };
     });

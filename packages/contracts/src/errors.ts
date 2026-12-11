@@ -14,6 +14,7 @@ export const ErrorCode = z.enum([
   // Connection / OpenProject
   "NO_CONNECTION",
   "CONNECTION_NOT_FOUND",
+  "CONNECTION_IN_USE",
   "CONNECTION_EXISTS", // base_url already registered (UNIQUE)
   "CONNECTION_DISABLED", // Disconnect/Connect toggle: server is temporarily off
   "IMPORT_NOT_FOUND",

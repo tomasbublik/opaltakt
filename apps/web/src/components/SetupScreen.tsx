@@ -59,6 +59,7 @@ function ServerRow({ connection: c, onChanged }: { connection: Connection; onCha
   const [editingLabel, setEditingLabel] = useState(false);
   const [label, setLabel] = useState(c.label ?? "");
   const [token, setToken] = useState("");
+  const [replacingToken, setReplacingToken] = useState(false);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -86,6 +87,7 @@ function ServerRow({ connection: c, onChanged }: { connection: Connection; onCha
     // The token never outlives the request in component state.
     setToken("");
     if (!ok) return;
+    setReplacingToken(false);
   }
 
   function remove() {
@@ -150,6 +152,20 @@ function ServerRow({ connection: c, onChanged }: { connection: Connection; onCha
         >
           {c.enabled ? "Disconnect" : "Connect"}
         </button>
+        {c.has_token ? (
+          <button
+            type="button"
+            className="btn small secondary"
+            disabled={busy}
+            title="Store a different API token for this server — nothing else changes"
+            onClick={() => {
+              setToken("");
+              setReplacingToken((v) => !v);
+            }}
+          >
+            {replacingToken ? "Cancel" : "Replace token"}
+          </button>
+        ) : null}
         <button type="button" className="btn small danger" disabled={busy} onClick={remove}>
           Remove
         </button>
@@ -178,13 +194,20 @@ function ServerRow({ connection: c, onChanged }: { connection: Connection; onCha
         </div>
       ) : null}
 
-      {!c.has_token ? (
+      {!c.has_token || replacingToken ? (
         <form className="row" style={{ marginTop: 8 }} onSubmit={saveToken}>
-          <div className="msg warn" style={{ flexBasis: "100%", padding: "8px 10px" }}>
-            Token missing (vault was reset) — re-enter the API token for this server.
-          </div>
+          {!c.has_token ? (
+            <div className="msg warn" style={{ flexBasis: "100%", padding: "8px 10px" }}>
+              Token missing (vault was reset) — re-enter the API token for this server.
+            </div>
+          ) : (
+            <div className="msg" style={{ flexBasis: "100%", padding: "8px 10px" }}>
+              The new token replaces the stored one. Imported projects, tickets and sprints stay as
+              they are.
+            </div>
+          )}
           <div className="field" style={{ flex: 1, marginBottom: 0 }}>
-            <label htmlFor={`token-${c.id}`}>Re-enter API token</label>
+            <label htmlFor={`token-${c.id}`}>{c.has_token ? "New API token" : "Re-enter API token"}</label>
             <input
               id={`token-${c.id}`}
               type="password"

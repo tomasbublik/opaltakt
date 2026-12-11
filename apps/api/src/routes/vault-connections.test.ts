@@ -201,6 +201,25 @@ describe("connections registry", () => {
     expect(nf.statusCode).toBe(404);
   });
 
+  it("DELETE /connections/:id → 409 CONNECTION_IN_USE when imported data still references it", async () => {
+    await initVault(t);
+    const a = AddConnectionResponse.parse(await addConnection(t));
+    // Simulate "still referenced" the way PostgreSQL reports it.
+    const original = t.repos.connections.delete.bind(t.repos.connections);
+    t.repos.connections.delete = async () => {
+      throw Object.assign(new Error("violates foreign key constraint"), { code: "23503" });
+    };
+    try {
+      const res = await inject(t, "DELETE", `/api/connections/${a.id}`);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("CONNECTION_IN_USE");
+      expect(res.json().error.message).toMatch(/Replace token/);
+    } finally {
+      t.repos.connections.delete = original;
+    }
+    expect(await t.repos.connections.getById(a.id)).toBeTruthy();
+  });
+
   it("POST /connections/:id/test records a 'check' and returns the refreshed row", async () => {
     await initVault(t);
     const created = AddConnectionResponse.parse(await addConnection(t));
